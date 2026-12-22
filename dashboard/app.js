@@ -492,7 +492,6 @@ function renderProjects() {
         <label class="lbl">Folder</label><div class="mono muted">${esc(p.folder)}</div>
       </div>
       <div class="formfoot"><button class="btn pri" id="pSave">${icon('save')}Save</button></div>`;
-    wireModelList(f);
     $('#pf').oninput = () => S.dirty.add('project');
     $('#pSave').onclick = () => {
       const val = (n) => $(`#pf [name=${n}]`).value;
