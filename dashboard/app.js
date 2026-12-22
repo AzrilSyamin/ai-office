@@ -5,6 +5,19 @@ import { portrait } from './avatar.js';
 import { markdown } from './markdown.js';
 
 const KEY = document.querySelector('meta[name="office-key"]').content;
+// Light or dark theme: the sun/moon button in the top bar. The choice is remembered per browser;
+// with no choice yet, the system setting decides (and keeps deciding when it changes).
+const THEME_KEY = 'aio.theme';
+const systemDark = () => !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+const themeNow = () => document.documentElement.dataset.theme || (systemDark() ? 'dark' : 'light');
+function setTheme(t, save = true) {
+  document.documentElement.dataset.theme = t;
+  if (save) { try { localStorage.setItem(THEME_KEY, t); } catch { /* private mode */ } }
+}
+function toggleTheme() {
+  setTheme(themeNow() === 'dark' ? 'light' : 'dark');
+  if (S.office) renderTop();
+}
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -99,6 +112,9 @@ function renderTop() {
   const cnt = (k) => st.filter((x) => x.status === k).length;
   $('#stat').innerHTML = `<span class="d working" style="background:#4ADE80"></span><b>${cnt('working')}</b> working <span class="d" style="background:rgba(255,255,255,.55);margin-left:8px"></span><b>${cnt('sleeping')}</b> sleeping${cnt('waiting') ? ` <span class="d" style="background:#FFB020;margin-left:8px"></span><b>${cnt('waiting')}</b> waiting` : ''}`;
   $('#where').textContent = location.host;
+  $('#theme').innerHTML = icon(themeNow() === 'dark' ? 'sun' : 'moon');
+  $('#theme').title = themeNow() === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+  $('#theme').onclick = toggleTheme;
   $('#gear').innerHTML = icon('settings');
 }
 
@@ -736,7 +752,7 @@ function wireProviders() {
 const C = {}; // id -> { messages, running, loaded, unread }
 const chatOf = (id) => (C[id] = C[id] || { messages: [], running: false, loaded: false, unread: 0 });
 const personOf = (id) => (id === 'pa' ? { id: 'pa', name: pa().name, colour: pa().colour, look: pa().look || { scarf: true, skin: '#F2C9A0' } } : S.staff.find((s) => s.id === id));
-const RING = { working: 'var(--green)', sleeping: '#C9CDD8', waiting: 'var(--amber)' };
+const RING = { working: 'var(--green)', sleeping: 'var(--grey)', waiting: 'var(--amber)' };
 const SLAB = { working: 'Working', sleeping: 'Sleeping', waiting: 'Waiting for OK' };
 
 async function openChat(id, draft) {
@@ -1024,6 +1040,15 @@ function live() {
     if (++fails >= 2 && !bar) { bar = document.createElement('div'); bar.className = 'offline'; bar.textContent = 'The office server stopped. Start it again from the office folder, then this page reconnects.'; document.body.append(bar); }
   };
 }
+
+// Kept in a variable: a MediaQueryList with no reference can be garbage collected and stop firing.
+const darkQuery = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+if (darkQuery) darkQuery.addEventListener('change', (e) => {
+  let saved = null; try { saved = localStorage.getItem(THEME_KEY); } catch { /* private mode */ }
+  if (saved) return;
+  setTheme(e.matches ? 'dark' : 'light', false);
+  if (S.office) renderTop();
+});
 
 (async () => {
   try { await load(); S.status = await api('status'); S.presets = await api('presets'); S.usage = await api('usage').catch(() => null); S.linked = await api('linked').catch(() => []); S.run = await api('run').catch(() => null); S.doctools = await api('doctools').catch(() => null); } catch (e) { document.body.innerHTML = `<div class="empty"><b>Cannot load the office</b>${esc(e.message)}</div>`; return; }
