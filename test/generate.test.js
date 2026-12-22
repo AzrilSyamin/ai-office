@@ -54,6 +54,14 @@ test('writes the office files', () => {
     '.claude/skills/add-staff-tool/SKILL.md']) assert.ok(fs.existsSync(path.join(dir, f)), f);
   for (const d of ['inbox', 'approvals', 'projects']) assert.ok(fs.statSync(path.join(dir, d)).isDirectory());
   assert.ok(G.isOffice(dir));
+  const stop = T.stopScript();
+  if (stop) {
+    const sf = path.join(dir, stop.name);
+    assert.ok(fs.existsSync(sf), 'stop script written');
+    assert.ok((fs.statSync(sf).mode & 0o111) !== 0, 'stop script is executable');
+    assert.match(read(sf), /AI Office stop/);
+    assert.match(read(sf), /kill -TERM/);
+  }
   assert.match(read(dir, '.claude/agents/plan-staff.md'), /mcp__invois-online__create_quotation/);
   assert.doesNotMatch(read(dir, '.claude/agents/aina.md'), /invois/);
 });
