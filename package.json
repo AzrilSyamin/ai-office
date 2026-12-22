@@ -1,0 +1,25 @@
+{
+  "name": "ai-office",
+  "version": "0.1.0",
+  "description": "Your own AI office staff, run with Claude Code on your own Claude account.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AzrilSyamin/ai-office.git"
+  },
+  "bin": {
+    "ai-office": "bin/ai-office.js"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "office-files/",
+    "dashboard/"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node test/generate.test.js && node test/status.test.js && node test/guard.test.js && node test/chat.test.js && node test/tasks.test.js && node test/usage.test.js && node test/open.test.js && node test/markdown.test.mjs && node test/server.test.js && node test/providers.test.js"
+  }
+}
