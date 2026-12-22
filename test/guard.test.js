@@ -131,4 +131,29 @@ test('ask-first actions: only with an unused OK from the boss for that staff and
     require('../lib/defaults').INVOIS.roles.flatMap((r) => r.askFirst).sort(), 'guard and defaults agree');
 });
 
+test('after a cd, the runner env still says who is working', () => {
+  // The Bash shell keeps the last folder, so cwd can be a linked folder instead of staff/<id>/.
+  const saved = process.env.AI_OFFICE_STAFF;
+  try {
+    process.env.AI_OFFICE_STAFF = 'shah';
+    allow('php artisan --version', { agent: '', cwd: '/home/ali/projects/8fix' });
+    deny('npm install', { agent: '', cwd: '/home/ali/projects/8fix' });
+    process.env.AI_OFFICE_STAFF = 'siti';
+    assert.match(run('git status', { agent: '', cwd: '/home/ali/projects/8fix' }).reason, /not on Siti's/);
+  } finally {
+    if (saved === undefined) delete process.env.AI_OFFICE_STAFF; else process.env.AI_OFFICE_STAFF = saved;
+  }
+});
+
+test('a linked folder that is a symlink is accepted by its real path', () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-link-'));
+  const real = path.join(base, 'real'); fs.mkdirSync(real);
+  const link = path.join(base, 'link'); fs.symlinkSync(real, link);
+  const o = { ...office, dir: path.join(base, 'office'), linked: [link] };
+  const r = (c) => decide({ tool_name: 'Bash', tool_input: { command: c }, agent_type: 'shah', cwd: real }, o, { chat: true, win: false });
+  assert.strictEqual(r('git status').decision, 'allow');
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
 console.log(`\n${n} guard tests passed`);

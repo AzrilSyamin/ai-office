@@ -65,7 +65,9 @@ function decide(input, office, opts = {}) {
   const win = opts.win ?? process.platform === 'win32';
   const P = win ? path.win32 : path.posix;
   const cmd = String((input.tool_input || {}).command || '').trim();
-  const staffId = input.agent_type || ((P.relative(office.dir, input.cwd || office.dir).split(/[\\/]/)[0] === 'staff') ? P.relative(office.dir, input.cwd).split(/[\\/]/)[1] : '');
+  // AI_OFFICE_STAFF is set by the office runner: cwd changes after a "cd" (the shell is persistent),
+  // so it cannot be the main way to know who is working.
+  const staffId = process.env.AI_OFFICE_STAFF || input.agent_type || ((P.relative(office.dir, input.cwd || office.dir).split(/[\\/]/)[0] === 'staff') ? P.relative(office.dir, input.cwd).split(/[\\/]/)[1] : '');
   const staff = (office.staff || []).find((s) => s.id === staffId);
   const name = staff ? staff.name : 'The PA';
   const no = (reason) => ({ decision: opts.chat ? 'deny' : null, reason });
@@ -82,7 +84,9 @@ function decide(input, office, opts = {}) {
   if (!allowed.length) return no(`${name} has no commands turned on. The boss can tick them on the Staff page.`);
 
   const norm = (d) => (win ? P.resolve(d).toLowerCase() : P.resolve(d)); // Windows paths ignore case
-  const places = [office.dir, ...(office.linked || [])].map(norm);
+  const real = (d) => { try { return fs.realpathSync(d); } catch { return null; } };
+  // a linked folder may be a symlink (~/projects -> /var/www/projects): accept its real path too
+  const places = [...new Set([office.dir, ...(office.linked || [])].flatMap((d) => [d, real(d)]).filter(Boolean))].map(norm);
   const inside = (d) => { if (!d) return false; const x = norm(d); return places.some((pl) => x === pl || x.startsWith(pl + P.sep)); };
   const elsewhere = no(`${name} may only work in the office folder or a linked folder.`);
   let i = 0;
