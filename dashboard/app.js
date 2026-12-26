@@ -175,7 +175,7 @@ function render() {
 // (Ctrl+Shift+R) or a new tab starts at the default: zoomed in a little.
 const VKEY = 'aio.view';
 if ($('meta[name="fresh"]').content === '1') sessionStorage.removeItem(VKEY);
-const V = Object.assign({ zoom: 1.4, panX: 0, panY: 0, open: ['pa'], min: [] }, JSON.parse(sessionStorage.getItem(VKEY) || '{}'));
+const V = Object.assign({ zoom: 1.4, panX: 0, panY: 0, open: ['pa'], min: [], full: '' }, JSON.parse(sessionStorage.getItem(VKEY) || '{}'));
 const saveView = () => sessionStorage.setItem(VKEY, JSON.stringify(V));
 let office3d = null, scene = null, sceneKey = '', building = false, again = false;
 
@@ -781,7 +781,7 @@ async function openChat(id, draft) {
   const ta = $(`.win[data-win="${id}"] textarea`);
   if (ta) { if (draft) { ta.value = draft; ta.setSelectionRange(draft.length, draft.length); } ta.focus(); }
 }
-function closeChat(id) { V.open = V.open.filter((x) => x !== id); V.min = V.min.filter((x) => x !== id); saveView(); renderChats(); }
+function closeChat(id) { V.open = V.open.filter((x) => x !== id); V.min = V.min.filter((x) => x !== id); if (V.full === id) V.full = ''; saveView(); renderChats(); }
 function toggleMin(id) { V.min = V.min.includes(id) ? V.min.filter((x) => x !== id) : [...V.min, id]; if (!V.min.includes(id)) chatOf(id).unread = 0; saveView(); renderChats(); }
 
 async function sendChat(id, text) {
@@ -863,7 +863,8 @@ function renderChats() {
     const p = personOf(id), c = chatOf(id);
     const st = c.running ? 'working' : ((S.status.people[id] || {}).status || 'sleeping');
     w.classList.toggle('min', V.min.includes(id));
-    $('.wh', w).innerHTML = `${av(p)}<b>${esc(p.name)}</b>${id === 'pa' ? MGR : ''}<span class="badge ${st}" style="height:18px;font-size:11px"><i class="d ${st}"></i>${SLAB[st]}</span><div class="acts"><button class="ibtn" data-newchat="${esc(id)}" title="New conversation (${esc(p.name)} starts fresh; this chat stays above)">${icon('refresh-cw')}</button><button class="ibtn" data-min="${esc(id)}" title="Minimise">${icon('minus')}</button><button class="ibtn" data-close="${esc(id)}" title="Close">${icon('x')}</button></div>`;
+    w.classList.toggle('full', V.full === id);
+    $('.wh', w).innerHTML = `${av(p)}<b>${esc(p.name)}</b>${id === 'pa' ? MGR : ''}<span class="badge ${st}" style="height:18px;font-size:11px"><i class="d ${st}"></i>${SLAB[st]}</span><div class="acts"><button class="ibtn" data-full="${esc(id)}" title="${V.full === id ? 'Exit full screen (Esc)' : 'Full screen'}">${icon(V.full === id ? 'minimize-2' : 'maximize')}</button><button class="ibtn" data-newchat="${esc(id)}" title="New conversation (${esc(p.name)} starts fresh; this chat stays above)">${icon('refresh-cw')}</button><button class="ibtn" data-min="${esc(id)}" title="Minimise">${icon('minus')}</button><button class="ibtn" data-close="${esc(id)}" title="Close">${icon('x')}</button></div>`;
     const waits = id === 'pa' ? [] : pendingOks().filter((a) => a.from === id);
     const work = id === 'pa' ? (S.tasks || []) : (S.tasks || []).filter((t) => t.staff === id || t.from === id); // their own work, and what they asked a colleague
     $('.wstrips', w).innerHTML = workLine(work) + waits.map((a) => `<div class="wstrip">${icon('hand')}<div class="sq"><b>Waiting for your OK</b>${esc(a.action)}</div><button class="btn sm ok" data-ok="${esc(a.id)}" data-d="approved">Approve</button><button class="btn sm" data-ok="${esc(a.id)}" data-d="rejected">Reject</button></div>`).join('');
@@ -972,9 +973,10 @@ document.addEventListener('click', (e) => {
   if (f) { e.preventDefault(); api('open', 'POST', { path: f.dataset.open }).then((r) => toast(r.how === 'reveal' ? 'Shown in its folder (it is a program, so it was not run)' : 'Opening on your computer'), (er) => toast(er.message, true)); }
 });
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-chat],[data-close],[data-min],[data-stop],[data-ask],[data-newchat],[data-copy],[data-stoptask]');
+  const t = e.target.closest('[data-chat],[data-close],[data-min],[data-full],[data-stop],[data-ask],[data-newchat],[data-copy],[data-stoptask]');
   if (!t) return;
   if (t.dataset.chat) { const id = t.dataset.chat; if (V.open[0] === id && !V.min.includes(id)) closeChat(id); else openChat(id); }
+  else if (t.dataset.full) { e.stopPropagation(); const id = t.dataset.full; V.full = V.full === id ? '' : id; if (V.full && !V.open.includes(id)) V.open = [id, ...V.open]; saveView(); renderChats(); }
   else if (t.dataset.close) { e.stopPropagation(); closeChat(t.dataset.close); }
   else if (t.dataset.min) { e.stopPropagation(); toggleMin(t.dataset.min); }
   else if (t.dataset.stop) api(`chat/${t.dataset.stop}/stop`, 'POST').catch((er) => toast(er.message, true));
@@ -1058,6 +1060,9 @@ function live() {
     if (++fails >= 2 && !bar) { bar = document.createElement('div'); bar.className = 'offline'; bar.textContent = 'The office server stopped. Start it again from the office folder, then this page reconnects.'; document.body.append(bar); }
   };
 }
+
+// Escape leaves the full screen chat (unless a dialog is open on top).
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && V.full && !$('#modal').classList.contains('on')) { V.full = ''; saveView(); renderChats(); } });
 
 // Kept in a variable: a MediaQueryList with no reference can be garbage collected and stop firing.
 const darkQuery = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
