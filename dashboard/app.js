@@ -47,7 +47,8 @@ const views = ['office', 'staff', 'projects', 'inbox', 'settings'];
 
 async function load(areas = ['office', 'staff', 'projects', 'inbox', 'approvals']) {
   const map = { office: 'office', staff: 'staff', projects: 'projects', inbox: 'inbox', approvals: 'approvals' };
-  await Promise.all(areas.map(async (a) => { S[a] = await api(map[a]); }));
+  // Unknown areas (for example "tasks", which arrives by its own live event) are ignored.
+  await Promise.all(areas.filter((a) => map[a]).map(async (a) => { S[a] = await api(map[a]); }));
   if (areas.includes('projects') && S.sel.project) S.project = await api(`projects/${encodeURIComponent(S.sel.project)}`).catch(() => null);
 }
 
@@ -74,6 +75,21 @@ function toast(msg, err) {
 }
 async function act(fn, ok) {
   try { const r = await fn(); if (ok) toast(ok); return r; } catch (e) { toast(e.message, true); throw e; }
+}
+// Panels are redrawn while staff work (new messages, status every 25 s). Replacing HTML resets
+// the scroll of a box, so keep every scrolling box where the boss left it. Same key = same content.
+const SCROLL_SEL = '.pb, .wkl, .okbody';
+function keepScroll(el, html, key) {
+  if (!el) return;
+  const k = key == null ? null : String(key);
+  const same = k == null || el.dataset.scrollKey === k;
+  const boxes = [...(el.matches(SCROLL_SEL) ? [el] : []), ...el.querySelectorAll(SCROLL_SEL)];
+  const tops = same ? boxes.map((x) => x.scrollTop) : [];
+  el.innerHTML = html;
+  if (k != null) el.dataset.scrollKey = k;
+  if (!same) return;
+  const now = [...(el.matches(SCROLL_SEL) ? [el] : []), ...el.querySelectorAll(SCROLL_SEL)];
+  now.forEach((x, i) => { if (tops[i]) x.scrollTop = tops[i]; });
 }
 function modal(html, wire) {
   $('#mbox').innerHTML = html; $('#modal').classList.add('on');
@@ -303,9 +319,9 @@ function renderOk() {
   const body = tab === 'waiting'
     ? (n ? pendingOks().map(okItem).join('') : `<div class="okempty">${icon('party-popper')}All clear. Nothing waiting for you.</div>`)
     : (decided.length ? decided.slice(0, 100).map(okItem).join('') + (decided.length > 100 ? `<div class="okempty">Showing the latest 100. All decisions are kept in approvals/.</div>` : '') : `<div class="okempty">${icon('clock')}No decisions yet.</div>`);
-  $('#okDrawer').innerHTML = `<div class="okhead"><span class="okicon">${icon('hand')}</span>Needs your OK<span class="okn ${n ? '' : 'zero'}">${n}</span><button class="ibtn" data-oktoggle title="Close">${icon('x')}</button></div>
+  keepScroll($('#okDrawer'), `<div class="okhead"><span class="okicon">${icon('hand')}</span>Needs your OK<span class="okn ${n ? '' : 'zero'}">${n}</span><button class="ibtn" data-oktoggle title="Close">${icon('x')}</button></div>
     <div class="oktabs"><div class="seg"><button class="${tab === 'waiting' ? 'on' : ''}" data-oktab="waiting">Waiting <span>${n}</span></button><button class="${tab === 'history' ? 'on' : ''}" data-oktab="history">History <span>${decided.length}</span></button></div></div>
-    <div class="okbody">${body}</div>`;
+    <div class="okbody">${body}</div>`, tab);
   $$('[data-oktab]', $('#okDrawer')).forEach((b) => { b.onclick = () => { S.okTab = b.dataset.oktab; renderOk(); }; });
   renderOkButton();
 }
@@ -333,15 +349,15 @@ function renderStaff() {
     const LAB = { working: 'Working', sleeping: 'Sleeping', waiting: 'Waiting for OK' };
     const stCells = (id) => { const x = S.status.people[id] || { status: 'sleeping' };
       return `<td><span class="badge ${x.status}"><i class="d ${x.status}"></i>${LAB[x.status]}</span></td><td class="muted" style="max-width:260px">${esc(x.status === 'working' ? taskText(id, x.task) : '') || '-'}</td><td class="muted">${x.last ? when(x.last) : '-'}</td>`; };
-    $('#staffList').innerHTML = `<table><thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Now doing</th><th>Last active</th></tr></thead><tbody>
+    keepScroll($('#staffList'), `<table><thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Now doing</th><th>Last active</th></tr></thead><tbody>
       <tr data-who="pa" class="${S.sel.staff === 'pa' ? 'sel' : ''}"><td><span class="who">${paAv()}${esc(pa().name)} ${MGR}</span></td><td>Manager</td>${stCells('pa')}</tr>
       ${S.staff.map((s) => `<tr data-who="${esc(s.id)}" class="${S.sel.staff === s.id ? 'sel' : ''}" title="${esc(s.job)}"><td><span class="who">${av(s)}${esc(s.name)}</span></td><td><span style="display:inline-flex;align-items:center;gap:6px"><i class="d" style="border-radius:2px;background:${esc(s.colour)}"></i>${esc(s.role)}</span>${invChip(s.id)}</td>${stCells(s.id)}</tr>`).join('')}
-      </tbody></table>`;
+      </tbody></table>`, `active:${S.staff.map((s) => s.id).join(',')}`);
     $$('#staffList tr[data-who]').forEach((tr) => { tr.onclick = () => { if (S.dirty.has('staff') && !confirm('Discard your unsaved changes?')) return; S.dirty.delete('staff'); S.sel.staff = tr.dataset.who; renderStaff(); }; });
   } else {
-    $('#staffList').innerHTML = `<div class="arcnote">${icon('archive')}<div>Archived staff keep their folder, notes and history. They don't get work and don't show in the office.</div></div>
+    keepScroll($('#staffList'), `<div class="arcnote">${icon('archive')}<div>Archived staff keep their folder, notes and history. They don't get work and don't show in the office.</div></div>
       ${arch.length ? `<table><thead><tr><th>Name</th><th>Role</th><th>Archived</th><th>Folder</th><th></th></tr></thead><tbody>${arch.map((s) => `<tr style="cursor:default"><td><span class="who">${av(s, 'grey')}${esc(s.name)}</span></td><td class="muted">${esc(s.role)}</td><td class="muted">${esc(s.archivedAt || '')}</td><td class="mono muted">.archive/staff/${esc(s.id)}/</td>
-        <td style="text-align:right"><button class="btn sm" data-react="${esc(s.id)}">${icon('rotate-ccw')}Reactivate</button> <button class="btn sm danger" data-del="${esc(s.id)}">${icon('trash-2')}Delete permanently</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No archived staff.</div>'}`;
+        <td style="text-align:right"><button class="btn sm" data-react="${esc(s.id)}">${icon('rotate-ccw')}Reactivate</button> <button class="btn sm danger" data-del="${esc(s.id)}">${icon('trash-2')}Delete permanently</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No archived staff.</div>'}`, 'archived');
     $$('[data-react]').forEach((b) => { b.onclick = () => act(() => api(`staff/${b.dataset.react}/reactivate`, 'POST'), 'Reactivated').then(() => refresh(['office', 'staff'])); });
     $$('[data-del]').forEach((b) => { b.onclick = () => deleteStaffModal(staffById(b.dataset.del)); });
   }
@@ -390,12 +406,12 @@ function renderStaffForm() {
   const f = $('#staffForm');
   const id = S.sel.staff;
   if (id === 'pa') {
-    f.innerHTML = `<div class="ph">${paAv()}<h3>${esc(pa().name)}</h3>${MGR}<div class="acts"><button class="ibtn" data-x>${icon('x')}</button></div></div>
+    keepScroll(f, `<div class="ph">${paAv()}<h3>${esc(pa().name)}</h3>${MGR}<div class="acts"><button class="ibtn" data-x>${icon('x')}</button></div></div>
       <div class="pb pre">${esc(pa().name)} is your manager. Every task goes through ${esc(pa().name)}, who hands it to the right staff, checks the result and reports back to you.
 
 ${esc(pa().name)}'s instructions are in <span class="mono">CLAUDE.md</span> in the office folder. The team table in it updates by itself when you add, edit or archive staff.</div>
       <div class="pb form" id="pf">${runFields('pa')}</div>
-      <div class="formfoot"><button class="btn pri" id="pSave">${icon('save')}Save</button></div>`;
+      <div class="formfoot"><button class="btn pri" id="pSave">${icon('save')}Save</button></div>`, 'pa');
     wireModelList(f);
     $('#pSave').onclick = () => act(() => api('manager', 'PUT', { model: $('[name=model]', f).value, effort: $('[name=effort]', f).value, modelCustom: $('[name=modelCustom]', f).value, provider: $('[name=provider]', f).value }), 'Saved')
       .then(async () => { S.run = await api('run'); renderStaffForm(); });
@@ -403,7 +419,7 @@ ${esc(pa().name)}'s instructions are in <span class="mono">CLAUDE.md</span> in t
     const s = S.staff.find((x) => x.id === id);
     if (!s) { f.innerHTML = `<div class="empty"><b>Pick a staff</b>Click a row to edit their job, rules and look.</div>`; S.sel.staff = null; return; }
     const look = s.look || {};
-    f.innerHTML = `<div class="ph"><span id="fAv">${av(s)}</span><h3>${esc(s.name)}</h3><span class="cnt">Edit</span><div class="acts"><button class="ibtn" data-x title="Close">${icon('x')}</button></div></div>
+    keepScroll(f, `<div class="ph"><span id="fAv">${av(s)}</span><h3>${esc(s.name)}</h3><span class="cnt">Edit</span><div class="acts"><button class="ibtn" data-x title="Close">${icon('x')}</button></div></div>
       <div class="pb form" id="sf">
         <div class="grid2"><div><label class="lbl">Name</label><input class="in" name="name" value="${esc(s.name)}" maxlength="40"></div>
         <div><label class="lbl">Role</label><input class="in" name="role" value="${esc(s.role)}" maxlength="60"></div></div>
@@ -425,7 +441,7 @@ ${esc(pa().name)}'s instructions are in <span class="mono">CLAUDE.md</span> in t
         <div class="arcnote" style="margin:10px 0 0">${icon('plug')}<div>To give ${esc(s.name)} a new tool (email, WhatsApp, an API), ask Claude in the office folder, for example <i>"let ${esc(s.name)} send WhatsApp messages"</i>.</div></div>
         <label class="lbl">Saved to</label><div class="mono muted">${esc(s.file)}</div>
       </div>
-      <div class="formfoot"><button class="btn pri" id="sSave">${icon('save')}Save</button><button class="btn" id="sCancel">Cancel</button><button class="btn danger" style="margin-left:auto" id="sArch">${icon('archive')}Archive</button></div>`;
+      <div class="formfoot"><button class="btn pri" id="sSave">${icon('save')}Save</button><button class="btn" id="sCancel">Cancel</button><button class="btn danger" style="margin-left:auto" id="sArch">${icon('archive')}Archive</button></div>`, id);
     wireModelList(f);
     const pick = { colour: s.colour, skin: look.skin, hair: look.hair };
     const preview = () => { const sc = $('[name=scarf]', f).checked; $('#fAv').innerHTML = av({ colour: pick.colour, look: { scarf: sc, skin: pick.skin, hair: pick.hair } }); };
@@ -488,16 +504,16 @@ function renderProjects() {
     $('#newProj').onclick = newProjectModal;
   }
   $('#pCnt').textContent = S.projects.length;
-  $('#projList').innerHTML = S.projects.length ? S.projects.map((p) => `<div class="row ${S.sel.project === p.id ? 'sel' : ''}" data-p="${esc(p.id)}">${icon(p.status === 'done' ? 'check' : 'folder', 'faint')}<span class="txt"><b style="font-weight:600">${esc(p.title)}</b>${p.customer ? ` <span class="muted">${esc(p.customer)}</span>` : ''}</span><span class="badge ${esc(p.status)}">${esc(PSTAT[p.status] || p.status)}</span></div>`).join('')
-    : `<div class="empty"><b>No projects yet</b>${esc(pa().name)} creates one when you start work for a customer, or press New.</div>`;
+  keepScroll($('#projList'), S.projects.length ? S.projects.map((p) => `<div class="row ${S.sel.project === p.id ? 'sel' : ''}" data-p="${esc(p.id)}">${icon(p.status === 'done' ? 'check' : 'folder', 'faint')}<span class="txt"><b style="font-weight:600">${esc(p.title)}</b>${p.customer ? ` <span class="muted">${esc(p.customer)}</span>` : ''}</span><span class="badge ${esc(p.status)}">${esc(PSTAT[p.status] || p.status)}</span></div>`).join('')
+    : `<div class="empty"><b>No projects yet</b>${esc(pa().name)} creates one when you start work for a customer, or press New.</div>`, 'list');
   $$('#projList [data-p]').forEach((r) => { r.onclick = async () => { S.sel.project = r.dataset.p; S.project = await api(`projects/${encodeURIComponent(r.dataset.p)}`); renderProjects(); }; });
   const p = S.project && S.project.id === S.sel.project ? S.project : null;
   if (!p) {
-    $('#projMain').innerHTML = `<div class="empty"><b>Pick a project</b>Each project is a folder in projects/ with a CLAUDE.md that staff read before working.</div>`;
-    $('#projMem').innerHTML = ''; return;
+    keepScroll($('#projMain'), `<div class="empty"><b>Pick a project</b>Each project is a folder in projects/ with a CLAUDE.md that staff read before working.</div>`, 'none');
+    keepScroll($('#projMem'), '', 'none'); return;
   }
   if (!S.dirty.has('project')) {
-    $('#projMain').innerHTML = `<div class="ph">${icon('folder-open', 'faint')}<h3>${esc(p.title)}</h3><span class="badge ${esc(p.status)}">${esc(PSTAT[p.status] || p.status)}</span></div>
+    keepScroll($('#projMain'), `<div class="ph">${icon('folder-open', 'faint')}<h3>${esc(p.title)}</h3><span class="badge ${esc(p.status)}">${esc(PSTAT[p.status] || p.status)}</span></div>
       <div class="pb form" id="pf">
         <div class="grid2"><div><label class="lbl">Status</label><select class="in" name="status">${Object.entries(PSTAT).map(([k, l]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <div><label class="lbl">Deadline</label><input class="in" name="deadline" type="date" value="${esc(/^\d{4}-\d{2}-\d{2}$/.test(p.deadline) ? p.deadline : '')}"></div></div>
@@ -507,7 +523,7 @@ function renderProjects() {
         <label class="lbl">Files</label>${p.files.length ? `<div class="mono muted" style="line-height:1.7">${p.files.map(esc).join('<br>')}</div>` : '<div class="muted">No files yet.</div>'}
         <label class="lbl">Folder</label><div class="mono muted">${esc(p.folder)}</div>
       </div>
-      <div class="formfoot"><button class="btn pri" id="pSave">${icon('save')}Save</button></div>`;
+      <div class="formfoot"><button class="btn pri" id="pSave">${icon('save')}Save</button></div>`, p.id);
     $('#pf').oninput = () => S.dirty.add('project');
     $('#pSave').onclick = () => {
       const val = (n) => $(`#pf [name=${n}]`).value;
@@ -515,10 +531,10 @@ function renderProjects() {
         .then((np) => { S.dirty.delete('project'); S.project = np; return refresh(['projects']); });
     };
   }
-  $('#projMem').innerHTML = `<div class="ph">${icon('brain', 'faint')}<h3>Notes</h3><span class="cnt">${p.notes.length}</span></div>
+  keepScroll($('#projMem'), `<div class="ph">${icon('brain', 'faint')}<h3>Notes</h3><span class="cnt">${p.notes.length}</span></div>
     <div class="pb">${p.notes.map((n) => `<div class="note">${icon(/\((?:boss|you),/i.test(n) ? 'pin' : 'bot')}<div>${esc(n)}</div></div>`).join('')}
       <div class="muted" style="padding:10px 12px;font-size:12px">Staff read these before working on the project and add new ones. Saved in <span class="mono">${esc(p.folder)}CLAUDE.md</span>.</div></div>
-    <div class="formfoot"><input class="in" id="noteIn" placeholder="Add a note for the team" maxlength="400"><button class="btn" id="noteAdd">${icon('plus')}Add</button></div>`;
+    <div class="formfoot"><input class="in" id="noteIn" placeholder="Add a note for the team" maxlength="400"><button class="btn" id="noteAdd">${icon('plus')}Add</button></div>`, `${p.id}:notes`);
   const addNote = () => { const t = $('#noteIn').value.trim(); if (!t) return; act(() => api(`projects/${p.id}/notes`, 'POST', { note: t })).then((np) => { S.project = np; renderProjects(); }); };
   $('#noteAdd').onclick = addNote;
   $('#noteIn').onkeydown = (e) => { if (e.key === 'Enter') addNote(); };
@@ -549,12 +565,12 @@ function renderInbox() {
     $('#iAdd').onclick = () => { S.sel.inbox = 'new'; renderInbox(); };
   }
   $('#iCnt').textContent = `${S.inbox.length} request${S.inbox.length === 1 ? '' : 's'}`;
-  $('#inList').innerHTML = S.inbox.length ? `<table><thead><tr><th>Ticket</th><th>Type</th><th>From</th><th>Source</th><th>Request</th><th>Who</th><th>Status</th><th>Received</th></tr></thead><tbody>
+  keepScroll($('#inList'), S.inbox.length ? `<table><thead><tr><th>Ticket</th><th>Type</th><th>From</th><th>Source</th><th>Request</th><th>Who</th><th>Status</th><th>Received</th></tr></thead><tbody>
     ${S.inbox.map((x) => { const w = staffById(x.assigned); return `<tr data-i="${esc(x.id)}" class="${S.sel.inbox === x.id ? 'sel' : ''}"><td class="mono">#${esc(x.ticket)}</td>
       <td><span style="color:${TYPE_COL[x.type] || 'var(--muted)'};font-weight:600">${esc(x.type || 'message')}</span></td><td>${esc(x.from)}</td><td class="muted">${esc(x.source)}</td>
       <td style="max-width:280px">${esc((x.text || '').split('\n')[0])}</td><td>${w ? `<span class="who">${av(w)}${esc(w.name)}</span>` : '<span class="faint">-</span>'}</td>
       <td><span class="badge ${esc(x.status)}">${esc(x.status || 'new')}</span></td><td class="muted">${when(x.received)}</td></tr>`; }).join('')}</tbody></table>`
-    : `<div class="empty"><b>The inbox is empty</b>Add a request by hand, or ask Claude to connect email, WhatsApp or your shop so requests arrive here by themselves.</div>`;
+    : `<div class="empty"><b>The inbox is empty</b>Add a request by hand, or ask Claude to connect email, WhatsApp or your shop so requests arrive here by themselves.</div>`, 'list');
   $$('#inList tr[data-i]').forEach((tr) => { tr.onclick = () => { S.sel.inbox = tr.dataset.i; renderInbox(); }; });
   if (!S.dirty.has('inbox')) renderInboxSide();
 }
@@ -563,7 +579,7 @@ function renderInboxSide() {
   const f = $('#inSide');
   const x = S.inbox.find((i) => i.id === S.sel.inbox);
   if (!x) {
-    f.innerHTML = `<div class="ph"><h3>Add a request</h3></div>
+    keepScroll(f, `<div class="ph"><h3>Add a request</h3></div>
       <div class="pb form" id="nf">
         <div class="grid2"><div><label class="lbl">Type</label><select class="in" name="type">${['enquiry', 'order', 'lead', 'message'].map((t) => `<option>${t}</option>`).join('')}</select></div>
         <div><label class="lbl">Source</label><select class="in" name="source">${['whatsapp', 'email', 'phone', 'walk-in', 'manual'].map((t) => `<option>${t}</option>`).join('')}</select></div></div>
@@ -571,7 +587,7 @@ function renderInboxSide() {
         <label class="lbl">Request</label><textarea class="in" name="text" rows="6" placeholder="Paste the customer's message"></textarea>
         <div class="arcnote" style="margin:16px 0 0">${icon('plug')}<div>Want email, WhatsApp, your shop or a webhook to add requests here by themselves? Ask Claude in the office folder: <i>"connect my Gmail enquiries to the inbox"</i>.</div></div>
       </div>
-      <div class="formfoot"><button class="btn pri" id="nAdd">${icon('plus')}Add to queue</button></div>`;
+      <div class="formfoot"><button class="btn pri" id="nAdd">${icon('plus')}Add to queue</button></div>`, 'new');
     $('#nf').oninput = () => S.dirty.add('inbox');
     $('#nAdd').onclick = () => {
       const val = (n) => $(`#nf [name=${n}]`).value;
@@ -580,7 +596,7 @@ function renderInboxSide() {
     };
     return;
   }
-  f.innerHTML = `<div class="ph"><span class="mono">#${esc(x.ticket)}</span><h3>${esc(x.from)}</h3><span class="badge ${esc(x.status)}">${esc(x.status)}</span><div class="acts"><button class="ibtn" data-x title="Close">${icon('x')}</button></div></div>
+  keepScroll(f, `<div class="ph"><span class="mono">#${esc(x.ticket)}</span><h3>${esc(x.from)}</h3><span class="badge ${esc(x.status)}">${esc(x.status)}</span><div class="acts"><button class="ibtn" data-x title="Close">${icon('x')}</button></div></div>
     <div class="pb form">
       <div class="grid2"><div><label class="lbl">Who handles it</label><select class="in" id="iWho"><option value="">Not assigned</option>${S.staff.map((s) => `<option value="${esc(s.id)}" ${x.assigned === s.id ? 'selected' : ''}>${esc(s.name)} (${esc(s.role)})</option>`).join('')}</select></div>
       <div><label class="lbl">Status</label><select class="in" id="iSt">${['new', 'working', 'waiting', 'done'].map((t) => `<option ${x.status === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
@@ -588,7 +604,7 @@ function renderInboxSide() {
       <div class="pre" style="border:1px solid var(--line2);border-radius:var(--r)">${esc(x.text)}</div>
       <label class="lbl">File</label><div class="mono muted">inbox/${esc(x.id)}.md</div>
     </div>
-    <div class="formfoot"><button class="btn pri" id="iAsk">${icon('message-circle')}Ask ${esc(pa().name)} to handle it</button></div>`;
+    <div class="formfoot"><button class="btn pri" id="iAsk">${icon('message-circle')}Ask ${esc(pa().name)} to handle it</button></div>`, x.id);
   $('#iAsk').onclick = () => sendChat('pa', `Please handle inbox item #${x.ticket} from ${x.from} (inbox/${x.id}.md).`);
   const save = () => act(() => api(`inbox/${encodeURIComponent(x.id)}`, 'PUT', { assigned: $('#iWho').value, status: $('#iSt').value }), 'Saved').then(() => refresh(['inbox']));
   $('#iWho').onchange = save; $('#iSt').onchange = save;
@@ -651,8 +667,8 @@ function renderSettings() {
       <label class="lbl">Type <b>CLEAR</b> to confirm</label>
       <div style="display:flex;gap:8px;max-width:640px"><input class="in" id="clConf" autocomplete="off" style="max-width:200px"><button class="btn dangerSolid" id="clGo" disabled>${icon('trash-2')}Clear selected</button></div>`,
   };
-  $('#v-settings').innerHTML = `<div class="split"><div class="pane" style="flex:0 0 220px"><div class="pb" style="padding:8px">${nav.map(([k, ic, l]) => `<button class="snav ${S.settings === k ? 'on' : ''}" data-s="${k}">${icon(ic)}${l}</button>`).join('')}</div></div>
-    <div class="gutter" data-side="prev" data-key="settings"></div><div class="pane" style="flex:1 1 auto"><div class="pb" style="padding:20px 24px;max-width:900px">${body[S.settings]}</div></div></div>`;
+  keepScroll($('#v-settings'), `<div class="split"><div class="pane" style="flex:0 0 220px"><div class="pb" style="padding:8px">${nav.map(([k, ic, l]) => `<button class="snav ${S.settings === k ? 'on' : ''}" data-s="${k}">${icon(ic)}${l}</button>`).join('')}</div></div>
+    <div class="gutter" data-side="prev" data-key="settings"></div><div class="pane" style="flex:1 1 auto"><div class="pb" style="padding:20px 24px;max-width:900px">${body[S.settings]}</div></div></div>`, S.settings);
   wireSplits($('#v-settings'));
   $$('[data-s]').forEach((b) => { b.onclick = () => { S.settings = b.dataset.s; renderSettings(); }; });
   const ks = $('#keyShow'); if (ks) ks.onclick = () => { $('#keyV').textContent = KEY; ks.remove(); };
@@ -853,12 +869,14 @@ function renderChats() {
     $('.wstrips', w).innerHTML = workLine(work) + waits.map((a) => `<div class="wstrip">${icon('hand')}<div class="sq"><b>Waiting for your OK</b>${esc(a.action)}</div><button class="btn sm ok" data-ok="${esc(a.id)}" data-d="approved">Approve</button><button class="btn sm" data-ok="${esc(a.id)}" data-d="rejected">Reject</button></div>`).join('');
     const body = $('.wb', w);
     const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
+    const prevTop = body.scrollTop;
+    const first = !body.dataset.seen;
     const intro = id === 'pa' ? `${esc(p.name)} is your manager. Tell them what you need; they hand it to the right staff.` : `Direct chat with ${esc(p.name)} (${esc(p.role)}).`;
     const last = c.messages[c.messages.length - 1] || {};
     const sig = `${c.messages.length}|${last.at || ''}|${(last.text || '').length}|${intro}`;
     if (body.dataset.sig !== sig) { body.dataset.sig = sig; body.innerHTML = `<div class="wsys">${intro}</div>${c.messages.map((m) => msgHtml(id, m)).join('')}<div class="live"></div>`; }
-    renderLive(id, true);
-    if (atEnd || !body.dataset.seen) { body.scrollTop = body.scrollHeight; body.dataset.seen = '1'; }
+    renderLive(id, atEnd || first);
+    if (atEnd || first) { body.scrollTop = body.scrollHeight; body.dataset.seen = '1'; } else body.scrollTop = prevTop;
     $('textarea', w).placeholder = c.running ? `Message ${p.name}... (goes next, after this reply)` : `Message ${p.name}...`;
   });
   if (S.view === 'office') fitOffice();
@@ -894,14 +912,14 @@ function renderWork() {
   const heads = [...new Set(work.map((t) => t.staff))].map(personOf).filter(Boolean).slice(0, 5).map((p) => av(p)).join('');
   const open = !office || !workMin;
   const label = [work.length ? `${work.length} working` : '', cut.length ? `${cut.length} interrupted` : ''].filter(Boolean).join(', ');
-  el.innerHTML = `<div class="wkh" data-work="${office ? 'fold' : 'close'}" title="${office ? (open ? 'Fold' : 'Show the list') : 'Close'}"><i class="d ${work.length ? 'working' : 'waiting'}"></i><b>${label}</b><span class="heads">${heads}</span>${icon(office ? 'chevron-down' : 'x')}</div>`
+  keepScroll(el, `<div class="wkh" data-work="${office ? 'fold' : 'close'}" title="${office ? (open ? 'Fold' : 'Show the list') : 'Close'}"><i class="d ${work.length ? 'working' : 'waiting'}"></i><b>${label}</b><span class="heads">${heads}</span>${icon(office ? 'chevron-down' : 'x')}</div>`
     + (open ? `<div class="wkl">${work.map((t) => {
       const p = personOf(t.staff) || { name: t.staff }, asked = t.from && t.from !== 'pa' && t.from !== t.staff ? personOf(t.from) : null;
       return `<div class="wk" data-task="${esc(t.id)}">${p.colour ? av(p) : ''}<div class="sq"><div class="l1"><b>${esc(p.name)}</b><span class="faint">${since(t.created)}</span></div><div class="ti">${esc(t.title || t.id)}${asked ? ` <span class="faint">(asked by ${esc(asked.name)})</span>` : ''}</div><span class="now">${esc(t.step || 'Starting')}</span></div><button class="btn sm" data-stoptask="${esc(t.id)}">Stop</button></div>`;
     }).join('')}${cut.length ? `<div class="wkcut">Stopped by a restart</div>${cut.map((t) => {
       const p = personOf(t.staff) || { name: t.staff };
       return `<div class="wk cut">${p.colour ? av(p, 'grey') : ''}<div class="sq"><div class="l1"><b>${esc(p.name)}</b><span class="faint">${t.finished ? when(t.finished) : ''}</span></div><div class="ti">${esc(t.title || t.id)}</div></div><div class="wkb"><button class="btn sm ok" data-rerun="${esc(t.id)}">Run again</button><button class="btn sm" data-dismiss="${esc(t.id)}">Dismiss</button></div></div>`;
-    }).join('')}` : ''}</div>` : '');
+    }).join('')}` : ''}</div>` : ''), office ? 'board' : 'pop');
 }
 document.addEventListener('click', (e) => {
   const r = e.target.closest('[data-rerun],[data-dismiss]'); if (!r) return;
