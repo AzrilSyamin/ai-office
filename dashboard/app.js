@@ -376,6 +376,7 @@ function runFields(who) {
     <div class="grid2" style="margin-top:8px"><div><label class="lbl">Model</label><select class="in" name="model">${opt(r.models, cur.model)}</select></div>
     <div><label class="lbl">Effort</label><select class="in" name="effort">${opt(r.efforts, cur.effort)}</select></div></div>
     <div style="margin-top:8px"><label class="lbl">Or pick / type a model name</label><input class="in mono" name="modelCustom" list="modelCustomList" maxlength="120" placeholder="e.g. gemini-2.5-pro" value="${esc(cur.modelCustom || '')}"><datalist id="modelCustomList"></datalist></div>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:10px"><input type="checkbox" name="thinking" ${cur.thinking === false ? '' : 'checked'}> <span><b style="font-weight:600">Thinking</b> <span class="faint">(let the AI reason before it answers; turn off to use fewer tokens)</span></span></label>
     <div class="faint" style="font-size:11.5px;margin-top:4px;line-height:1.5">A stronger model or more effort thinks harder and uses more of your Claude plan. Other providers map these model choices to their own models in Settings, AI providers. If you pick or type a model name, it wins over the Model list.</div>`;
 }
 
@@ -413,7 +414,7 @@ ${esc(pa().name)}'s instructions are in <span class="mono">CLAUDE.md</span> in t
       <div class="pb form" id="pf">${runFields('pa')}</div>
       <div class="formfoot"><button class="btn pri" id="pSave">${icon('save')}Save</button></div>`, 'pa');
     wireModelList(f);
-    $('#pSave').onclick = () => act(() => api('manager', 'PUT', { model: $('[name=model]', f).value, effort: $('[name=effort]', f).value, modelCustom: $('[name=modelCustom]', f).value, provider: $('[name=provider]', f).value }), 'Saved')
+    $('#pSave').onclick = () => act(() => api('manager', 'PUT', { model: $('[name=model]', f).value, effort: $('[name=effort]', f).value, modelCustom: $('[name=modelCustom]', f).value, provider: $('[name=provider]', f).value, thinking: $('[name=thinking]', f).checked }), 'Saved')
       .then(async () => { S.run = await api('run'); renderStaffForm(); });
   } else {
     const s = S.staff.find((x) => x.id === id);
@@ -452,7 +453,7 @@ ${esc(pa().name)}'s instructions are in <span class="mono">CLAUDE.md</span> in t
       const val = (n) => $(`[name=${n}]`, f).value;
       act(() => api(`staff/${id}`, 'PUT', { name: val('name'), role: val('role'), job: val('job'), rules: val('rules').split('\n'), notes: val('notes'),
         commands: $$('[name=cmd]:checked', f).map((x) => x.value).filter((x) => x !== 'docs'), docs: $$('[name=cmd]:checked', f).some((x) => x.value === 'docs'),
-        customCommands: val('customCommands').split('\n').map((x) => x.trim()).filter(Boolean), provider: val('provider'), model: val('model'), effort: val('effort'), modelCustom: val('modelCustom'),
+        customCommands: val('customCommands').split('\n').map((x) => x.trim()).filter(Boolean), provider: val('provider'), model: val('model'), effort: val('effort'), modelCustom: val('modelCustom'), thinking: $('[name=thinking]', f).checked,
         colour: pick.colour, look: { scarf: $('[name=scarf]', f).checked, skin: pick.skin, hair: pick.hair } }), 'Saved')
         .then(async () => { S.dirty.delete('staff'); S.run = await api('run'); return refresh(['office', 'staff']); });
     };

@@ -47,6 +47,13 @@ cfg.staff[0].modelCustom = 'my-custom-model';
 assert.strictEqual(P.modelOf(P.providerFor(dir, cfg, 'aina'), cfg, 'aina', 'sonnet'), 'my-custom-model');
 assert.strictEqual(P.runEnv(dir, cfg, 'aina', 'sonnet').ANTHROPIC_MODEL, 'my-custom-model');
 delete cfg.staff[0].modelCustom;
+// thinking turned off: the env Claude Code reads to skip extended thinking
+cfg.staff[0].thinking = false;
+assert.strictEqual(P.runEnv(dir, cfg, 'aina', 'sonnet').MAX_THINKING_TOKENS, '0');
+assert.strictEqual(P.runEnv(dir, cfg, 'aina', 'sonnet').CLAUDE_CODE_DISABLE_THINKING, '1');
+cfg.pa.thinking = false;
+assert.deepStrictEqual(P.runEnv(dir, cfg, 'pa', 'opus'), { MAX_THINKING_TOKENS: '0', CLAUDE_CODE_DISABLE_THINKING: '1' });
+delete cfg.pa.thinking; delete cfg.staff[0].thinking;
 
 // 4. update keeps the saved key when the field is empty; clearKey removes it
 pub = P.update(dir, 'deepseek', { name: 'DeepSeek V3', apiKey: '' });
