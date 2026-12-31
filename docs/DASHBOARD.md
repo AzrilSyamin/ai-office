@@ -10,17 +10,53 @@ reshape or enlarge the 3D office. For the server, data files and API, see
 
 | File | What it does |
 |---|---|
-| `dashboard/index.html` | Page shell: top bar (`#tabs`, `#stat`, `#where`, `#theme`, `#gear`), `#sub`, `#views`, `#okDrawer`, `#modal > #mbox`, `#toast`; sets the theme before the first paint |
+| `dashboard/index.html` | Page shell: top bar (`#tabs`, `#stat`, `#where`, `#theme`, `#gear`), `#sub`, `#views`, `#okDrawer`, `#modal > #mbox`, `#toast`; sets the theme before the first paint; loads `js/main.js` |
 | `dashboard/app.css` | All styles. Theme colours are CSS variables in `:root` (light) and `:root[data-theme="dark"]` |
-| `dashboard/app.js` | State, API calls, every view, chat dock and windows, work board, usage bar, theme toggle, provider settings |
+| `dashboard/js/main.js` | Entry module: top bar (`renderTop`, `renderSub`), routing (`go`), the main `render()`, `refresh()`, live updates (`live()`), global click/keyboard handlers, start-up |
+| `dashboard/js/core.js` | Shared state (`S`, `V`, `views`), `api()`, DOM and format helpers (`$`, `$$`, `esc`, `toast`, `act`, `modal`, `keepScroll`, `wireSplits`), `load()`, `refresh()`, `personOf`, `pa`, `staffById`, `av`, `when` |
+| `dashboard/js/theme.js` | Light/dark theme: `THEME_KEY`, `themeNow()`, `setTheme()`, `toggleTheme()`, `onSystemThemeChange()` |
+| `dashboard/js/office.js` | Office view: `renderOffice()`, `draw3d()`, `walks()`, zoom and pan (`fitOffice`, `zoomAt`, `wireOffice`), `taskText()` |
+| `dashboard/js/approvals.js` | Approvals drawer: `pendingOks()`, `renderOkButton()`, `renderOk()` |
+| `dashboard/js/staff.js` | Staff view and form: `renderStaff()`, `runFields()`, `wireModelList()`, `docToolsLine()`, add and delete modals |
+| `dashboard/js/projects.js` | Projects view and the new project modal |
+| `dashboard/js/inbox.js` | Inbox view and its side panel |
+| `dashboard/js/settings.js` | Settings view: general, add-ons, office key/API, linked folders, clean up |
+| `dashboard/js/providers.js` | AI providers settings: `providerModal()`, `wireProviders()` |
+| `dashboard/js/chat.js` | Chat dock and windows: open, close, minimise, full screen, send, message rendering, live streaming |
+| `dashboard/js/work.js` | Work board (active and interrupted tasks) and its click handlers |
+| `dashboard/js/usage.js` | Usage bar (plan limits and tokens) |
 | `dashboard/office3d.js` | The Three.js office: `buildOffice(opt)` builds the model, `renderOffice(container, opt)` draws it and handles walking, status and queue |
 | `dashboard/markdown.js` | Small markdown renderer for chat replies |
 | `dashboard/avatar.js` | SVG portraits for the staff avatars |
 | `dashboard/icons.js` | Lucide icon subset (`ICONS`) |
 | `dashboard/vendor/three.module.min.js`, `RoundedBoxGeometry.js` | Vendored Three.js (no build step, no npm install) |
 
-There is **no framework and no build step**: `app.js` is an ES module loaded directly by the
-browser (`<script type="module" src="app.js">`).
+There is **no framework and no build step**: `js/main.js` is an ES module loaded directly by the
+browser (`<script type="module" src="js/main.js">`), and each view is its own module under
+`dashboard/js/`.
+
+### Module map
+
+```text
+index.html
+  └─ js/main.js            top bar, routing, render(), refresh(), live(), boot
+       ├─ js/core.js       S, V, api, helpers (all modules import from here)
+       ├─ js/theme.js      light/dark theme
+       ├─ js/approvals.js  Needs your OK drawer
+       ├─ js/office.js     3D office view  ──► ../office3d.js (loaded on demand)
+       │     ├─ js/approvals.js (renderOkButton)
+       │     └─ js/chat.js (openChat)
+       ├─ js/staff.js      Staff view and form ──► js/office.js (taskText)
+       ├─ js/projects.js   Projects view
+       ├─ js/inbox.js      Inbox view ──► js/chat.js (sendChat)
+       ├─ js/settings.js   Settings view ──► js/providers.js
+       ├─ js/providers.js  Provider list and modal
+       ├─ js/chat.js       Chat dock and windows ──► js/work.js (workLine, renderWork), js/office.js (fitOffice)
+       ├─ js/work.js       Work board
+       └─ js/usage.js      Usage bar
+```
+
+`chat.js` and `office.js` import each other (the chat dock draws inside the office view, and the 3D tags open chats). ES modules allow this because both only call each other's functions at run time; keep it that way (no top-level calls between them).
 
 ---
 
@@ -36,7 +72,7 @@ browser (`<script type="module" src="app.js">`).
   `min` (minimised chats), `full` (the id of a full screen chat, or '').
 - `C` (chat cache, keyed by chat id): `{ messages, running, since, loaded, unread, live }`.
 
-### Key helpers (in `app.js`)
+### Key helpers (mostly in `dashboard/js/core.js`)
 
 | Helper | What it does |
 |---|---|
@@ -88,27 +124,27 @@ Each view is a `<section class="view" id="v-<name>">` created once by `render()`
 
 ### Add a menu (for example "Reports")
 
-1. **Add the view name** to `views` in `dashboard/app.js`:
+1. **Add the view name** to `views` in `dashboard/js/core.js`:
    ```js
    const views = ['office', 'staff', 'projects', 'reports', 'inbox', 'settings'];
    ```
-2. **Add the tab** in `renderTop()`:
+2. **Add the tab** in `renderTop()` in `dashboard/js/main.js`:
    ```js
    const tabs = [['office', 'layout-grid', 'Office', ''], ['staff', 'users', 'Staff', S.staff.length],
      ['projects', 'folder', 'Projects', activeP || ''], ['reports', 'file-text', 'Reports', ''],
      ['inbox', 'inbox', 'Inbox', newIn || '']];
    ```
    Format: `[view, icon name from icons.js, label, badge text or '']`.
-3. **Add the sub-bar text** in `renderSub()`:
+3. **Add the sub-bar text** in `renderSub()` in `dashboard/js/main.js`:
    ```js
    reports: `<b>Reports</b><span class="muted">Something short about this page.</span>`,
    ```
-4. **Add the renderer** to the map in `render()`:
+4. **Add the renderer** to the map in `render()` in `dashboard/js/main.js` (and import it at the top):
    ```js
    ({ office: renderOffice, staff: renderStaff, projects: renderProjects, inbox: renderInbox,
      reports: renderReports, settings: renderSettings })[S.view]();
    ```
-5. **Write `renderReports()`**, filling `$('#v-reports')`. The usual layout (a resizable split):
+5. **Write `renderReports()`** in a new module `dashboard/js/reports.js`, importing what it needs from `./core.js`, and filling `$('#v-reports')`. The usual layout (a resizable split):
    ```js
    function renderReports() {
      const v = $('#v-reports');
@@ -160,8 +196,8 @@ In `renderSettings()`:
   `:root[data-theme="dark"]` at the top of `dashboard/app.css`.
 - `index.html` sets `document.documentElement.dataset.theme` before the page draws:
   the saved choice from `localStorage['aio.theme']`, else `prefers-color-scheme`.
-- `app.js`: `THEME_KEY`, `systemDark()`, `themeNow()`, `setTheme(t, save)`, `toggleTheme()`.
-  The sun/moon button is `#theme` in the top bar, wired in `renderTop()`.
+- `dashboard/js/theme.js`: `THEME_KEY`, `systemDark()`, `themeNow()`, `setTheme(t, save)`, `toggleTheme()`, `onSystemThemeChange()`.
+  The sun/moon button is `#theme` in the top bar, wired in `renderTop()` (`dashboard/js/main.js`).
 - When the system preference changes and nothing is saved, `darkQuery`'s `change` listener switches the
   theme live. (Keep a reference to the `MediaQueryList`: an unreferenced one can be garbage collected
   and stop firing.)
@@ -178,7 +214,7 @@ In `renderSettings()`:
 ## 5. Chat windows
 
 - **Dock** (`#dock`, bottom right): one round avatar per person, with a ring colour per status
-  (`RING` in `app.js`), unread count and a tooltip.
+  (`RING` in `dashboard/js/chat.js`), unread count and a tooltip.
 - **Windows** (`#wins`): up to `maxWin` open windows, each with:
   - header `.wh`: avatar, name, Manager badge, status badge, buttons: **full screen** (`data-full`),
     **new conversation** (`data-newchat`), **minimise** (`data-min`), **close** (`data-close`),
@@ -216,7 +252,7 @@ In `renderSettings()`:
 
 ### Data flow
 
-`draw3d()` in `dashboard/app.js`:
+`draw3d()` in `dashboard/js/office.js`:
 1. Builds `opts`:
    ```js
    {
@@ -317,7 +353,7 @@ After changing size or people, hard-refresh the browser (Ctrl+Shift+R) to clear 
 
 ### Change what the tags show
 
-`renderOffice` builds the overlay in `app.js`/`office3d.js`:
+`renderOffice` builds the overlay in `dashboard/js/office.js` and `office3d.js`:
 - `put(html, [x, y], cls)` adds a `.tag` element.
 - `setStatus(status)` updates the `.pill` text for each staff (e.g. "Working", task step).
 - `setQueue(queue, count)` updates the customer bubbles (`.bub`), ticket numbers (`.tk`) and the queue
@@ -330,13 +366,13 @@ After changing size or people, hard-refresh the browser (Ctrl+Shift+R) to clear 
 
 | Want to | Edit |
 |---|---|
-| Add a field to the Staff form | `runFields()` in `app.js` (HTML), the two save handlers in `renderStaffForm()`, `lib/office.js` (`runChoice`/`updateStaff`/`updateManager`), `test/server.test.js` or `test/providers.test.js` |
+| Add a field to the Staff form | `runFields()` in `dashboard/js/staff.js` (HTML), the two save handlers in `renderStaffForm()`, `lib/office.js` (`runChoice`/`updateStaff`/`updateManager`), `test/server.test.js` or `test/providers.test.js` |
 | Add a modal | `modal(html, close => { ... })`; buttons with `data-close` close it |
 | Add an icon | add an entry to `ICONS` in `dashboard/icons.js` |
 | Add a colour | add a variable to `:root` and `:root[data-theme="dark"]` in `app.css` |
 | Change chat font size | `.wb { font-size: 16px }` and `.win.full .wb { font-size: 16.5px }` in `app.css` |
 | Change the top bar colour | `--bar` in `:root` and `:root[data-theme="dark"]` |
-| Add a live event | server: broadcast in `lib/server.js`; client: `es.addEventListener(...)` in `live()` |
+| Add a live event | server: broadcast in `lib/server.js`; client: `es.addEventListener(...)` in `live()` in `dashboard/js/main.js` |
 
 ---
 

@@ -599,7 +599,7 @@ while the server runs.
 - **Change a generated office file** (CLAUDE.md, OFFICE.md, settings, skills): edit the template in
   `lib/templates.js`. Existing offices keep their files; only new offices get new text.
 - **Add a staff field**: `lib/office.js` (`runChoice`, `getStaff`, `updateStaff`, `runSettings`) →
-  `lib/providers.js` (`runEnv` if it affects a run) → `dashboard/app.js` (`runFields`, save payload) →
+  `lib/providers.js` (`runEnv` if it affects a run) → `dashboard/js/staff.js` (`runFields`, save payload) →
   test.
 - **Add a dashboard page**: see [DASHBOARD.md](DASHBOARD.md), section "Add a menu".
 - **Add a command preset**: see section 7.
