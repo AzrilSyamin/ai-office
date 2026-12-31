@@ -1,6 +1,6 @@
 {
   "name": "ai-office",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Your own AI office staff, run with Claude Code on your own Claude account.",
   "license": "MIT",
   "repository": {

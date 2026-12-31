@@ -101,6 +101,12 @@ your own Claude can extend it: connect email, WhatsApp, your shop or any API, or
 finance staff make real quotations, invoices and payments in your Invois Online account. Sending and
 recording always ask you first.
 
+## For developers
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the program is put together, the office folder, the server and API, chat and task runners, AI providers, the command guard, tests and security model.
+- [docs/DASHBOARD.md](docs/DASHBOARD.md): the dashboard UI and the 3D office, including how to add a menu, change the theme, and reshape or enlarge the office.
+- `docs/milestone-1-findings.md`: early feasibility notes.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
