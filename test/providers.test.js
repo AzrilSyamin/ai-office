@@ -153,6 +153,55 @@ const mock = http.createServer((req, res) => {
   r = await fetch(`${proxy.urlFor('openai')}/v1/messages/count_tokens`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'gpt-x', messages: [{ role: 'user', content: 'hello' }] }) });
   assert.ok((await r.json()).input_tokens > 0);
 
+  // 7b. Anthropic-compatible provider that needs mid-chat system messages merged (LM Studio style)
+  let seenAnthropic = null;
+  const ant = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (d) => { raw += d; });
+    req.on('end', () => {
+      seenAnthropic = { url: req.url, auth: req.headers.authorization, key: req.headers['x-api-key'], body: JSON.parse(raw) };
+      if (!seenAnthropic.body.stream) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }] }));
+      }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write('event: message_start\ndata: {"type":"message_start"}\n\n');
+      res.write('event: message_stop\ndata: {"type":"message_stop"}\n\n');
+      res.end();
+    });
+  });
+  await new Promise((r) => ant.listen(0, '127.0.0.1', r));
+  const antPort = ant.address().port;
+  pub = P.add(dir, { name: 'LM Studio', kind: 'anthropic', baseUrl: `http://127.0.0.1:${antPort}`, apiKey: 'lm-key', fixSystem: true, models: { default: 'qwen-test' } });
+  const lm = pub.list.find((p) => p.id === 'lm-studio');
+  assert.strictEqual(lm.fixSystem, true);
+  assert.strictEqual(lm.baseUrl, `http://127.0.0.1:${antPort}`, 'base URL stays without /v1');
+  const lmEnv = P.runEnv(dir, { pa: cfg.pa, staff: [{ id: 'aina', provider: 'lm-studio' }] }, 'aina', 'sonnet', (id) => proxy.urlFor(id));
+  assert.strictEqual(lmEnv.ANTHROPIC_BASE_URL, proxy.urlFor('lm-studio'));
+  assert.strictEqual(lmEnv.ANTHROPIC_MODEL, 'qwen-test');
+
+  // the proxy forwards to /v1/messages, merges mid-chat system messages, passes the answer back
+  let r2 = await fetch(`${proxy.urlFor('lm-studio')}/v1/messages?beta=true`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'anthropic-version': '2023-06-01' }, body: JSON.stringify({
+    model: 'qwen-test', max_tokens: 20, stream: true,
+    system: [{ type: 'text', text: 'You are Elisa.' }],
+    messages: [{ role: 'user', content: 'hi' }, { role: 'system', content: [{ type: 'text', text: '# Environment' }] }, { role: 'user', content: 'next' }],
+  }) });
+  assert.strictEqual(r2.status, 200);
+  const antBody = await r2.text();
+  assert.ok(antBody.includes('message_stop'), 'answer passed back');
+  assert.strictEqual(seenAnthropic.url, '/v1/messages?beta=true');
+  assert.strictEqual(seenAnthropic.auth, 'Bearer lm-key');
+  assert.strictEqual(seenAnthropic.key, 'lm-key');
+  assert.deepStrictEqual(seenAnthropic.body.messages.map((m) => m.role), ['user', 'user']);
+  assert.deepStrictEqual(seenAnthropic.body.system, [{ type: 'text', text: 'You are Elisa.' }, { type: 'text', text: '# Environment' }]);
+
+  // count_tokens goes through the same way
+  r2 = await fetch(`${proxy.urlFor('lm-studio')}/v1/messages/count_tokens`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'qwen-test', messages: [{ role: 'user', content: 'hello' }] }) });
+  assert.strictEqual(r2.status, 200);
+  assert.strictEqual(seenAnthropic.url, '/v1/messages/count_tokens');
+  await new Promise((r) => ant.close(r));
+  P.remove(dir, 'lm-studio');
+
   // 8. remove strips the provider from office.json
   fs.writeFileSync(path.join(dir, 'office.json'), JSON.stringify({ pa: { name: 'Elisa', provider: 'openai' }, staff: [{ id: 'aina', name: 'Aina', provider: 'openai' }, { id: 'bob', name: 'Bob' }] }));
   P.remove(dir, 'openai');

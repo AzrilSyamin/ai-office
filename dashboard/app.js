@@ -720,10 +720,14 @@ function providerModal(p, done) {
       <div><label class="lbl">Haiku (fast)</label><input class="in mono" id="pvMHaiku" value="${esc(m.haiku || '')}"></div>
     </div>
     <div class="faint" style="font-size:11.5px;margin-top:4px;line-height:1.6">The model picked on the Staff page (default, opus, sonnet, haiku) is mapped to the name you type here. An empty one falls back to "Default".</div>
+    <label id="pvFixRow" style="display:flex;align-items:flex-start;gap:8px;margin-top:10px"><input type="checkbox" id="pvFixSystem" style="margin-top:2px" ${p && p.fixSystem ? 'checked' : ''}> <span><b style="font-weight:600">Merge mid-chat system messages</b> <span class="faint">(for Anthropic-compatible servers that only allow a system message at the start, like LM Studio)</span></span></label>
     <div class="mfoot"><button class="btn" data-close>Cancel</button>${!isNew ? `<button class="btn" id="pvTest">${icon('refresh-cw')}Test</button>` : ''}<button class="btn pri" id="pvSave">${icon('save')}Save</button></div>`,
   (close) => {
-    const payload = () => ({ name: $('#pvName').value, kind: $('#pvKind').value, baseUrl: $('#pvUrl').value, apiKey: $('#pvKey').value,
+    const payload = () => ({ name: $('#pvName').value, kind: $('#pvKind').value, baseUrl: $('#pvUrl').value, apiKey: $('#pvKey').value, fixSystem: $('#pvKind').value === 'anthropic' && $('#pvFixSystem').checked,
       models: { default: $('#pvMDefault').value, opus: $('#pvMOpus').value, sonnet: $('#pvMSonnet').value, haiku: $('#pvMHaiku').value } });
+    // The merge option only matters for Anthropic-compatible servers (OpenAI-compatible already translates messages).
+    const syncFixRow = () => { $('#pvFixRow').style.display = $('#pvKind').value === 'anthropic' ? '' : 'none'; };
+    syncFixRow(); $('#pvKind').addEventListener('change', syncFixRow);
     $('#pvSave').onclick = () => act(() => (isNew ? api('providers', 'POST', payload()) : api(`providers/${encodeURIComponent(p.id)}`, 'PUT', payload())), 'Saved')
       .then(async (d) => { close(); S.run = await api('run'); await load(['office', 'staff']); done && done(d); });
     if (!isNew && $('#pvTest')) $('#pvTest').onclick = () => act(() => api(`providers/${encodeURIComponent(p.id)}/test`, 'POST'), null)
@@ -737,7 +741,7 @@ function wireProviders() {
     $('#provList').innerHTML = `<table style="max-width:860px"><thead><tr><th>Name</th><th>Type</th><th>Base URL</th><th>Default model</th><th></th></tr></thead><tbody>
       ${list.map((p) => `<tr style="cursor:default">
         <td><b>${esc(p.name)}</b>${p.id === d.default ? ' <span class="badge done">default</span>' : ''}${p.builtin ? ' <span class="faint">built-in</span>' : ''}</td>
-        <td class="muted">${p.kind === 'openai' ? 'OpenAI-compatible' : 'Anthropic-compatible'}</td>
+        <td class="muted">${p.kind === 'openai' ? 'OpenAI-compatible' : 'Anthropic-compatible'}${p.kind === 'anthropic' && p.fixSystem ? ' <span class="badge done">system fix</span>' : ''}</td>
         <td class="mono muted" style="max-width:250px;overflow-wrap:anywhere">${p.builtin ? 'Claude Code login' : esc(p.baseUrl)}</td>
         <td class="mono muted">${esc((p.models && p.models.default) || '') || '-'}</td>
         <td style="text-align:right;white-space:nowrap">
